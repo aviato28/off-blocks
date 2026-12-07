@@ -72,7 +72,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:b
 .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}.btns .big{flex:1 0 160px;margin:0}
 table{width:100%;border-collapse:collapse;font-size:16px;margin-top:8px;font-variant-numeric:tabular-nums}
 td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mute);font-weight:600;font-size:14px}
-td.n{text-align:right;white-space:nowrap}
+td.n,th.n{text-align:right;white-space:nowrap}
 .stars{font-size:34px;letter-spacing:4px;color:var(--sign)}.stars i{font-style:normal;color:#3a4046}
 .hidden{display:none!important}
 </style>
@@ -120,6 +120,7 @@ let holdUntil = 0, g = null, speed = 1, sel = null, focusTask = null, lastSig = 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 
+window.__state = () => g; // debug hook for automated tests
 function todaySeed() { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
 function start(seed) {
   seedUsed = seed; g = S.create(seed); sel = null; focusTask = null; lastSig = ''; seenEv = 0;
@@ -395,10 +396,21 @@ function renderSheet() {
   const f = g.flights.find((x) => x.id === sel);
   if (!f) return;
   const head = esc(f.cs) + ' → ' + f.dest + '<small>' + f.type + ' · stand ' + f.stand + ' · STD ' + S.clock(f.std) + (f.aibt != null ? ' · on blocks ' + S.clock(f.aibt) : '') + '</small>';
-  const order = S.ORDER.filter((id) => f.tasks[id]);
+  // Things waiting on the player first, finished work last.
+  const rank = (id) => {
+    const t = f.tasks[id];
+    if (t.st === 'done') return 3;
+    const ask = (id === 'board' && (t.st === 'ready' || (f.noShow && f.noShow.state === 'pending'))) || (S.TASKS[id].kind && t.st === 'ready' && !t.veh);
+    return ask ? 0 : t.st === 'locked' ? 2 : 1;
+  };
+  const order = S.ORDER.filter((id) => f.tasks[id]).map((id, i) => [rank(id), i, id]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
   const html = order.map((id) => taskHTML(f, id)).join('');
   const sig = head + html.replace(/<span data-p="[^"]*">\d+%<\/span>/g, '').replace(/width:\d+%/g, '');
-  if (sig !== lastSig && performance.now() > holdUntil) { $('sheetTitle').innerHTML = head; $('tasks').innerHTML = html; lastSig = sig; }
+  if (sig !== lastSig && performance.now() > holdUntil) {
+    const newAsk = order.length && rank(order[0]) === 0 && !lastSig.includes('data-task="' + order[0] + '"><div class="row"><span class="dot" style="border-color:var(--sign)');
+    $('sheetTitle').innerHTML = head; $('tasks').innerHTML = html; lastSig = sig;
+    if (newAsk) $('tasks').scrollTop = 0;
+  }
   else {
     for (const id of order) {
       const t = f.tasks[id], p = $('tasks').querySelector('[data-p="' + id + '"]'), b = $('tasks').querySelector('[data-b="' + id + '"]');
@@ -407,7 +419,7 @@ function renderSheet() {
     }
   }
 }
-$('tasks').addEventListener('pointerdown', () => { holdUntil = performance.now() + 600; });
+$('tasks').addEventListener('pointerdown', () => { holdUntil = performance.now() + 350; });
 $('tasks').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || !g) return;
   const a = b.dataset.a;
