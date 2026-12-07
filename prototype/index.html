@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Off Blocks prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, procedural, a little cinematic — a ramp at night.
+   IDEA: airfield signage — black panels, yellow lettering, white for active work.
+   PICTURE: the apron itself, full screen; UI sits on it like signs.
+   COLOUR/TYPE: asphalt, sign yellow #ffd23f, white, green done, red faults; Barlow Semi Condensed.
+   LAYOUT: HUD strip on top, apron fills the rest, flight sheet slides in (right in landscape, bottom in portrait). */
+:root{--bg:#141618;--panel:#1d2023;--line:#2c3135;--ink:#eef0f2;--mute:#a3acb4;--sign:#ffd23f;--ok:#5ad18a;--bad:#ff6a5e;--act:#ffffff;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:500 15px/1.3 "Barlow Semi Condensed",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--sign);outline-offset:2px}
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(6px + var(--st)) calc(8px + var(--sr)) 6px calc(8px + var(--sl));display:flex;gap:8px;align-items:center;background:rgba(14,15,17,.92);border-bottom:1px solid var(--line);z-index:5}
+#clock{font-size:26px;font-weight:700;letter-spacing:.02em;min-width:76px;font-variant-numeric:tabular-nums}
+#clock small{display:block;font-size:12px;font-weight:600;color:var(--mute);letter-spacing:.04em}
+#strips{flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.strip{flex:1 0 118px;min-height:46px;padding:4px 9px;border-radius:8px;background:#0c0d0f;border:1.5px solid var(--line);text-align:left;position:relative;font-variant-numeric:tabular-nums}
+.strip b{font-size:15px;display:block;white-space:nowrap}
+.strip span{font-size:13px;color:var(--mute);white-space:nowrap}
+.strip.sel{border-color:var(--sign)}
+.strip.need::after{content:"";position:absolute;right:7px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--sign);animation:pulse 1s infinite alternate}
+.strip.late b{color:var(--bad)}
+.strip.done{opacity:.6}
+@keyframes pulse{to{opacity:.25}}
+#speed{display:flex;border:1.5px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
+#speed button{width:44px;height:44px;font-weight:700;font-size:15px}
+#speed button.on{background:var(--sign);color:#111}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#sheet{position:fixed;z-index:6;background:rgba(22,24,27,.97);border-left:1px solid var(--line);display:flex;flex-direction:column;transition:transform .22s ease}
+@media (orientation:landscape){#sheet{right:0;top:var(--hud,60px);bottom:0;width:min(360px,46vw);padding:10px calc(10px + var(--sr)) calc(10px + var(--sb)) 12px;transform:translateX(105%)}}
+@media (orientation:portrait){#sheet{left:0;right:0;bottom:0;height:52vh;border-left:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:12px 12px calc(10px + var(--sb));transform:translateY(105%)}}
+#sheet.open{transform:none}
+#sheetHead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+#sheetHead h2{margin:0;font-size:22px;line-height:1.05;flex:1}
+#sheetHead h2 small{display:block;font-size:14px;color:var(--mute);font-weight:600}
+#close{width:44px;height:44px;border-radius:8px;border:1.5px solid var(--line);font-size:22px}
+#tasks{overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:6px;padding-bottom:6px}
+.task{border:1.5px solid var(--line);border-radius:10px;padding:7px 9px;background:#121416}
+.task.need{border-color:var(--sign)}
+.task.focus{box-shadow:0 0 0 2px var(--sign)}
+.row{display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;border:2px solid var(--mute)}
+.t-name{font-size:16px;font-weight:600;flex:1}
+.t-st{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:5px;border-radius:3px;background:#2a2f33;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--act);width:0}
+.vehs{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.vb{flex:1 0 76px;min-height:44px;border-radius:8px;border:1.5px solid var(--line);background:#0c0d0f;padding:3px 8px;text-align:left;line-height:1.15}
+.vb b{display:block;font-size:15px}.vb span{font-size:13px;color:var(--mute)}
+.vb.best{border-color:var(--sign)}.vb.best b{color:var(--sign)}
+.vb.broken span{color:var(--bad)}
+.big{width:100%;min-height:46px;margin-top:7px;border-radius:8px;background:var(--sign);color:#111;font-weight:700;font-size:17px}
+.big.alt{background:#0c0d0f;color:var(--ink);border:1.5px solid var(--line)}
+.x{flex:none;width:40px;height:34px;border-radius:8px;border:1.5px solid var(--line);color:var(--mute);font-size:14px}
+.note{font-size:13px;color:var(--mute);margin-top:4px}
+#toasts{position:fixed;left:50%;transform:translateX(-50%);top:calc(66px + var(--st));z-index:4;display:flex;flex-direction:column;gap:5px;align-items:center;pointer-events:none;width:min(560px,92vw)}
+.toast{background:rgba(10,11,12,.92);border:1.5px solid var(--line);border-radius:8px;padding:6px 12px;font-size:15px;animation:in .2s ease;text-align:center}
+.toast.warn{border-color:var(--sign)}.toast.bad{border-color:var(--bad);color:#ffd9d5}.toast.good{border-color:var(--ok)}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}}
+.ov{position:fixed;inset:0;z-index:9;background:rgba(10,11,12,.9);display:flex;align-items:center;justify-content:center;padding:calc(16px + var(--st)) 16px calc(16px + var(--sb))}
+.card{width:min(620px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:18px 20px}
+.card h1{margin:0 0 4px;font-size:34px;line-height:1.05;color:var(--sign)}
+.card p,.card li{font-size:16px;color:#d6dbe0;margin:6px 0}
+.card ul{padding-left:18px;margin:8px 0}
+.btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}.btns .big{flex:1 0 160px;margin:0}
+table{width:100%;border-collapse:collapse;font-size:16px;margin-top:8px;font-variant-numeric:tabular-nums}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mute);font-weight:600;font-size:14px}
+td.n{text-align:right;white-space:nowrap}
+.stars{font-size:34px;letter-spacing:4px;color:var(--sign)}.stars i{font-style:normal;color:#3a4046}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="Apron view of stands 20 to 22 at Bengaluru"></canvas>
+<header id="hud">
+  <div id="clock">18:40<small>VOBL · IST</small></div>
+  <div id="strips"></div>
+  <div id="speed" role="group" aria-label="Game speed">
+    <button data-s="0" aria-label="Pause">II</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button>
+  </div>
+</header>
+<div id="toasts" aria-live="polite"></div>
+<aside id="sheet" aria-label="Flight tasks">
+  <div id="sheetHead"><h2 id="sheetTitle"></h2><button id="close" aria-label="Close">×</button></div>
+  <div id="tasks"></div>
+</aside>
+<div class="ov" id="start">
+  <div class="card">
+    <h1>Off Blocks</h1>
+    <p>Gameplay prototype: grey-box, no art. VOBL Bengaluru, stands 20–22, evening bank. Three IndiGo turns arrive within 15 minutes and share one ramp.</p>
+    <ul>
+      <li>Tap an aircraft or a flight strip to open its turnaround. A yellow dot means something is waiting for you.</li>
+      <li>Send vehicles to jobs. You can queue a vehicle in advance and it will go when free, or position itself early.</li>
+      <li>Your kit: 3 belt loaders, 1 hydrant dispenser, 1 catering truck, 2 cleaning teams, 1 water/lav truck, 1 tug.</li>
+      <li>Expect trouble: faults, a late inbound, lightning, missing passengers.</li>
+    </ul>
+    <p style="color:var(--mute);font-size:14px">Flight numbers, stand use and times are invented sample data.</p>
+    <div class="btns"><button class="big" id="go">Today's shift</button><button class="big alt" id="goRand">Random shift</button></div>
+  </div>
+</div>
+<div class="ov hidden" id="end"><div class="card" id="endCard"></div></div>
+
+<script src="./sim.js"></script>
+<script>
+{
+const S = window.OffBlocksSim;
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const KCOL = { BL: '#ff9447', HD: '#ff5a4e', CT: '#e9edf0', CL: '#4fd1d9', WL: '#5b9bff', TG: '#ffd23f' };
+const KSIZE = { BL: [9, 2.6], HD: [8, 2.7], CT: [9, 3], WL: [7, 2.5], TG: [6.5, 3.2] };
+const SEC_PER_MIN = 4;
+let holdUntil = 0, g = null, speed = 1, sel = null, focusTask = null, lastSig = '', seenEv = 0, view = { s: 1, ox: 0, oy: 0 }, last = 0, seedUsed = 0;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+
+function todaySeed() { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+function start(seed) {
+  seedUsed = seed; g = S.create(seed); sel = null; focusTask = null; lastSig = ''; seenEv = 0;
+  $('start').classList.add('hidden'); $('end').classList.add('hidden'); $('sheet').classList.remove('open');
+  setSpeed(1); last = performance.now();
+}
+$('go').onclick = () => start(todaySeed());
+$('goRand').onclick = () => start((Math.random() * 1e9) | 0);
+$('close').onclick = () => { sel = null; $('sheet').classList.remove('open'); };
+function setSpeed(s) { speed = s; for (const b of $('speed').children) b.classList.toggle('on', +b.dataset.s === s); }
+$('speed').onclick = (e) => { const b = e.target.closest('button'); if (b) setSpeed(+b.dataset.s); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && g && !g.over) setSpeed(0); });
+
+// ---------- layout & drawing ----------
+const W_X0 = -2, W_X1 = 226, W_Y0 = -2, W_Y1 = 110;
+function layout() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const w = innerWidth, h = innerHeight;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const top = $('hud').offsetHeight + 4;
+  document.documentElement.style.setProperty('--hud', $('hud').offsetHeight + 'px');
+  let aw = w, ah = h - top;
+  const open = $('sheet').classList.contains('open');
+  const land = w > h;
+  if (open && land) aw -= $('sheet').offsetWidth; else if (open) ah -= $('sheet').offsetHeight;
+  const s = Math.min(aw / (W_X1 - W_X0), ah / (W_Y1 - W_Y0));
+  view = { s, ox: (aw - (W_X1 - W_X0) * s) / 2 - W_X0 * s, oy: top + (ah - (W_Y1 - W_Y0) * s) / 2 - W_Y0 * s, dpr };
+}
+function noseY(f) { return S.NOSE_Y + Math.abs(f.pos) * 70; }
+
+function drawAircraft(f) {
+  const T = S.TYPES[f.type], L = T.len, sp = T.span / 2, x = S.STANDS[f.stand], y = noseY(f);
+  ctx.save(); ctx.translate(x, y);
+  if (sel === f.id) { ctx.shadowColor = 'rgba(255,210,63,.55)'; ctx.shadowBlur = 18 * view.dpr; }
+  const wr = 0.36 * L, wc = 6.5, sw = 8.5;
+  ctx.fillStyle = '#d9dee3';
+  for (const k of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(k * 2, wr); ctx.lineTo(k * sp, wr + sw); ctx.lineTo(k * sp, wr + sw + 2); ctx.lineTo(k * 2, wr + wc); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(k * 1.5, L - 7); ctx.lineTo(k * 6.2, L - 3.2); ctx.lineTo(k * 6.2, L - 2); ctx.lineTo(k * 1.5, L - 3.6); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#b9c1c9';
+  for (const k of [-1, 1]) { ctx.beginPath(); ctx.roundRect(k * 5.8 - 1.1, wr - 3, 2.2, 5, 1); ctx.fill(); }
+  const grd = ctx.createLinearGradient(-2, 0, 2, 0); grd.addColorStop(0, '#c5ccd3'); grd.addColorStop(.5, '#f6f8fa'); grd.addColorStop(1, '#b3bcc5');
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.moveTo(-2, 5); ctx.quadraticCurveTo(-2, 0, 0, -0.3); ctx.quadraticCurveTo(2, 0, 2, 5); ctx.lineTo(2, L - 6); ctx.quadraticCurveTo(1.6, L - 1, 0, L); ctx.quadraticCurveTo(-1.6, L - 1, -2, L - 6); ctx.fill();
+  ctx.strokeStyle = '#26303a'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(0, 3, 1.4, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  ctx.strokeStyle = '#2234a0'; ctx.lineWidth = 0.9; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, L - 9); ctx.lineTo(0, L - 0.4); ctx.stroke();
+  ctx.restore();
+}
+
+function drawVehicle(v, f) {
+  let x = v.x, y = v.y;
+  if (v.kind === 'TG' && v.cur && f && f.state === 'pushing') { x = S.STANDS[f.stand]; y = noseY(f) - 1.5; }
+  ctx.save(); ctx.translate(x, y);
+  if (v.kind === 'CL') {
+    ctx.fillStyle = KCOL.CL;
+    for (const [dx, dy] of [[0, 0], [1.6, 0.6], [-1.4, 0.8]]) { ctx.beginPath(); ctx.arc(dx, dy, 0.75, 0, 7); ctx.fill(); }
+  } else {
+    const [l, w] = KSIZE[v.kind];
+    ctx.rotate(v.state === 'work' || v.state === 'setup' || v.state === 'hooked' ? Math.PI / 2 : v.dir);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(-l / 2 + 0.5, -w / 2 + 0.6, l, w);
+    ctx.fillStyle = KCOL[v.kind]; ctx.beginPath(); ctx.roundRect(-l / 2, -w / 2, l, w, 0.6); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(l / 2 - 2, -w / 2 + 0.3, 1.4, w - 0.6);
+  }
+  ctx.restore();
+  if (v.state === 'broken') {
+    ctx.strokeStyle = '#ff6a5e'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(x, y, 3.4, 0, 7); ctx.stroke();
+  }
+  if (view.s > 2.4) {
+    ctx.save(); ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.font = '600 11px "Barlow Semi Condensed",sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = v.state === 'broken' ? '#ff9b92' : 'rgba(238,240,242,.85)';
+    ctx.fillText(v.id, view.ox + x * view.s, view.oy + (y - 3.2) * view.s);
+    ctx.restore();
+  }
+}
+
+function draw(now) {
+  layout();
+  const s = view.s, d = view.dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#141618'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(s * d, 0, 0, s * d, view.ox * d, view.oy * d);
+  // apron slabs
+  ctx.fillStyle = '#1b1e21'; ctx.fillRect(W_X0, W_Y0, W_X1 - W_X0, W_Y1 - W_Y0);
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 0.25;
+  for (let x = 0; x <= 225; x += 7.5) { ctx.beginPath(); ctx.moveTo(x, 9); ctx.lineTo(x, 108); ctx.stroke(); }
+  for (let y = 9; y <= 108; y += 7.5) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(225, y); ctx.stroke(); }
+  // terminal
+  ctx.fillStyle = '#2a2e33'; ctx.fillRect(W_X0, W_Y0, W_X1 - W_X0, 9 - W_Y0);
+  ctx.fillStyle = 'rgba(255,214,140,.10)'; for (let x = 4; x < 222; x += 5) ctx.fillRect(x, 6.5, 3, 1.2);
+  // floodlights
+  for (const fx of [12, 67, 122, 177]) {
+    const rg = ctx.createRadialGradient(fx, 64, 0, fx, 64, 46);
+    rg.addColorStop(0, 'rgba(255,226,170,.13)'); rg.addColorStop(1, 'rgba(255,226,170,0)');
+    ctx.fillStyle = rg; ctx.fillRect(fx - 46, 18, 92, 92);
+    ctx.fillStyle = '#5a5f64'; ctx.fillRect(fx - 0.8, 63.2, 1.6, 1.6);
+  }
+  // GSE road and taxilane
+  ctx.fillStyle = '#202428'; ctx.fillRect(0, 68, 225, 8);
+  ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 0.35; ctx.setLineDash([3, 3]);
+  ctx.beginPath(); ctx.moveTo(0, 72); ctx.lineTo(225, 72); ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 0.3;
+  for (const yy of [68, 76]) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(225, yy); ctx.stroke(); }
+  ctx.strokeStyle = '#d8b23a'; ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(0, 100); ctx.lineTo(225, 100); ctx.stroke();
+  // GSE park
+  ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 0.3; ctx.strokeRect(198, 60, 26, 20);
+  // stands
+  for (const [id, x] of Object.entries(S.STANDS)) {
+    ctx.strokeStyle = '#d8b23a'; ctx.lineWidth = 0.45;
+    ctx.beginPath(); ctx.moveTo(x, 9); ctx.lineTo(x, 68); ctx.moveTo(x, 76); ctx.quadraticCurveTo(x, 92, x + 12, 100); ctx.stroke();
+    ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - 3, S.NOSE_Y - 0.5); ctx.lineTo(x + 3, S.NOSE_Y - 0.5); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,90,78,.45)'; ctx.lineWidth = 0.4; ctx.setLineDash([1.5, 1.2]);
+    ctx.strokeRect(x - 21, 11, 42, 55); ctx.setLineDash([]);
+  }
+  // labels (screen space)
+  ctx.save(); ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.font = '700 ' + Math.max(12, 5 * s) + 'px "Barlow Semi Condensed",sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(216,178,58,.6)';
+  for (const [id, x] of Object.entries(S.STANDS)) ctx.fillText(id, view.ox + (x - 15) * s, view.oy + 64 * s);
+  ctx.font = '600 11px "Barlow Semi Condensed",sans-serif'; ctx.fillStyle = 'rgba(238,240,242,.45)'; ctx.textAlign = 'left';
+  ctx.fillText('TERMINAL 1', view.ox + 2 * s, view.oy + 4.8 * s);
+  ctx.fillText('GSE ROAD', view.ox + 2 * s, view.oy + 67.2 * s);
+  ctx.fillText('TAXILANE', view.ox + 2 * s, view.oy + 98.8 * s);
+  ctx.fillText('GSE PARK', view.ox + 199 * s, view.oy + 59 * s);
+  ctx.restore();
+  if (!g) return;
+  // jet bridges
+  for (const f of g.flights) {
+    const x = S.STANDS[f.stand], docked = f.state === 'onstand';
+    ctx.strokeStyle = '#3d444b'; ctx.lineWidth = 2.6; ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(x - 16, 9); ctx.lineTo(docked ? x - 3.2 : x - 11, docked ? S.NOSE_Y + 5 : 16); ctx.stroke();
+  }
+  // routes
+  ctx.setLineDash([1.4, 1.4]); ctx.lineWidth = 0.4;
+  for (const v of g.vehicles) if (v.path && v.path.length > 1) {
+    ctx.strokeStyle = KCOL[v.kind] + '88'; ctx.beginPath(); ctx.moveTo(v.x, v.y); for (const p of v.path.slice(1)) ctx.lineTo(p.x, p.y); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const f of g.flights) if (f.state === 'taxi' || f.state === 'onstand' || f.state === 'pushing') drawAircraft(f);
+  // service markers
+  const pulse = 0.55 + 0.45 * Math.sin(now / 180);
+  for (const f of g.flights) {
+    if (f.state !== 'onstand') continue;
+    for (const id of S.ORDER) {
+      const t = f.tasks[id]; if (!t || t.st === 'done' || !S.TASKS[id].kind || id === 'push') continue;
+      const p = S.servicePoint(f, id);
+      if (t.st === 'active') {
+        ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, 0, 7); ctx.stroke();
+        ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, -Math.PI / 2, -Math.PI / 2 + t.prog * Math.PI * 2); ctx.stroke();
+      } else if (t.st === 'ready' && !t.veh) {
+        ctx.fillStyle = 'rgba(255,210,63,' + (0.25 + 0.5 * pulse) + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, 1.8 + pulse, 0, 7); ctx.fill();
+      }
+    }
+    for (const id of ['deboard', 'board']) {
+      const t = f.tasks[id]; if (t.st !== 'active') continue;
+      const x = S.STANDS[f.stand] - 6.5, y = S.NOSE_Y + 3;
+      ctx.strokeStyle = f.noShow && f.noShow.state !== 'resolved' && id === 'board' ? '#ff6a5e' : '#5ad18a'; ctx.lineWidth = 0.6;
+      ctx.beginPath(); ctx.arc(x, y, 2, -Math.PI / 2, -Math.PI / 2 + t.prog * Math.PI * 2); ctx.stroke();
+    }
+  }
+  for (const v of g.vehicles) drawVehicle(v, v.cur && g.flights.find((f) => f.id === v.cur.fid));
+  // lightning
+  if (S.stormNow(g)) {
+    const flash = Math.sin(now / 90) > 0.97 ? 0.18 : 0.05;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = 'rgba(180,200,255,' + flash + ')'; ctx.fillRect(0, 0, cv.width, cv.height);
+  }
+}
+
+// ---------- input on the apron ----------
+cv.addEventListener('pointerdown', (e) => {
+  if (!g) return;
+  const wx = (e.clientX - view.ox) / view.s, wy = (e.clientY - view.oy) / view.s;
+  let hit = null, task = null;
+  for (const f of g.flights) {
+    if (f.state !== 'onstand' && f.state !== 'taxi') continue;
+    for (const id of S.ORDER) {
+      const t = f.tasks[id]; if (!t || !S.TASKS[id].kind || t.st === 'done' || id === 'push') continue;
+      const p = S.servicePoint(f, id);
+      if (Math.hypot(p.x - wx, p.y - wy) < 5) { hit = f; task = id; }
+    }
+    const T = S.TYPES[f.type], x = S.STANDS[f.stand], y = noseY(f);
+    if (!hit && Math.abs(wx - x) < T.span / 2 + 2 && wy > y - 3 && wy < y + T.len + 3) hit = f;
+  }
+  if (hit) openSheet(hit.id, task);
+});
+function openSheet(fid, task) {
+  sel = fid; focusTask = task || null; lastSig = '';
+  $('sheet').classList.add('open'); buzz(6);
+}
+$('strips').onclick = (e) => { const b = e.target.closest('.strip'); if (b) openSheet(b.dataset.f); };
+
+// ---------- HUD & sheet ----------
+const mins = (t) => Math.max(0, Math.ceil(t - 0.05));
+function needs(f) {
+  if (f.state !== 'onstand') return false;
+  if (f.tasks.board.st === 'ready' || (f.noShow && f.noShow.state === 'pending' && !f.noShow.decided)) return true;
+  return S.ORDER.some((id) => { const t = f.tasks[id]; return t && S.TASKS[id].kind && t.st === 'ready' && !t.veh; });
+}
+function updateStrips() {
+  const box = $('strips');
+  if (box.children.length !== g.flights.length || box.dataset.seed !== String(g.seed)) {
+    box.innerHTML = g.flights.map((f) => '<button class="strip" data-f="' + f.id + '"><b></b><span></span></button>').join('');
+    box.dataset.seed = String(g.seed);
+  }
+  g.flights.forEach((f, i) => {
+    const el = box.children[i], [cls, title, sub] = stripParts(f);
+    if (el.className !== cls) el.className = cls;
+    if (el.firstChild.textContent !== title) el.firstChild.textContent = title;
+    if (el.lastChild.textContent !== sub) el.lastChild.textContent = sub;
+  });
+}
+function stripParts(f) {
+  let sub;
+  if (f.state === 'inbound') sub = (f.lateInbound ? 'EXP ' : 'ETA ') + S.clock(f.eta);
+  else if (f.state === 'gone' || f.state === 'pushing') sub = 'OFF ' + S.clock(f.aobt) + (f.delay ? ' +' + f.delay : ' ✓');
+  else sub = 'STD ' + S.clock(f.std) + ' · ' + (f.std - g.t >= 0 ? mins(f.std - g.t) + '′' : '+' + Math.floor(g.t - f.std) + '′');
+  const cls = ['strip', sel === f.id && 'sel', needs(f) && 'need', (f.state === 'gone' || f.state === 'pushing') && 'done', g.t > f.std && !f.aobt && 'late'].filter(Boolean).join(' ');
+  return [cls, f.cs + ' ' + f.dest + ' · ' + f.stand, sub];
+}
+function blocker(f, id) {
+  const pre = S.TASKS[id].pre.find((p) => !f.tasks[p] || f.tasks[p].st !== 'done');
+  if (f.state !== 'onstand') return f.state === 'inbound' ? 'aircraft not on stand' : 'taxiing in';
+  return pre ? 'after ' + S.TASKS[pre].label.toLowerCase() : (id === 'doors' && f.tasks.offbag ? 'after bag offload' : '');
+}
+function vehButtons(f, id) {
+  const vs = g.vehicles.filter((v) => v.kind === S.TASKS[id].kind).map((v) => ({ v, e: S.eta(g, v, f, id) }));
+  const best = vs.reduce((a, b) => (b.v.state !== 'broken' && (!a || b.e < a.e) ? b : a), null);
+  return '<div class="vehs">' + vs.map(({ v, e }) => {
+    const busy = v.cur || v.queue.length;
+    const sub = v.state === 'broken' ? 'fault · ' + mins(e) + '′' : (busy ? 'queue · ' : '') + mins(e) + '′';
+    return '<button class="vb' + (best && best.v === v ? ' best' : '') + (v.state === 'broken' ? ' broken' : '') + '" data-a="as" data-t="' + id + '" data-v="' + v.id + '"><b>' + v.id + '</b><span>' + sub + '</span></button>';
+  }).join('') + '</div>';
+}
+function taskHTML(f, id) {
+  const t = f.tasks[id], T = S.TASKS[id];
+  if (!t) return '';
+  let st = '', body = '', dot = 'var(--mute)', need = false;
+  const v = t.veh && g.vehicles.find((x) => x.id === t.veh);
+  if (t.st === 'done') { st = '✓ ' + S.clock(t.t1); dot = 'var(--ok)'; }
+  else if (t.st === 'active') {
+    dot = '#fff';
+    st = (v ? v.id + ' · ' : '') + '<span data-p="' + id + '">' + Math.floor(t.prog * 100) + '%</span>';
+    if (v && v.state === 'broken') { st = v.id + ' fault'; dot = 'var(--bad)'; }
+    else if (v && v.state === 'setup') st = v.id + ' · positioning';
+    if (id === 'push') st = 'pushing';
+    body = '<div class="bar"><i data-b="' + id + '" style="width:' + (t.prog * 100).toFixed(0) + '%"></i></div>';
+  } else if (v) {
+    const where = v.state === 'hooked' ? 'connected, waiting for doors' : v.state === 'wait' || v.state === 'setup' ? 'on position' : v.state === 'broken' ? 'fault' : 'ETA ' + mins(S.eta(g, v, f, id)) + '′';
+    st = v.id + ' · ' + where; dot = 'var(--sign)';
+    body = '';
+  } else {
+    st = t.st === 'locked' ? blocker(f, id) : 'ready';
+  }
+  if (T.kind && t.st !== 'done' && t.st !== 'active' && !v) {
+    need = t.st === 'ready'; if (need) dot = 'var(--sign)';
+    body = vehButtons(f, id);
+  }
+  const unBtn = T.kind && v && t.st !== 'done' && !(t.st === 'active' && id === 'push') ? '<button class="x" data-a="un" data-t="' + id + '" aria-label="Unassign ' + v.id + '">✕</button>' : '';
+  if (id === 'board') {
+    if (t.st === 'ready') { need = true; dot = 'var(--sign)'; body = '<button class="big" data-a="board">Start boarding' + (f.tasks.fuel.st === 'active' ? ' (fuel on board procedure)' : '') + '</button>'; }
+    if (f.noShow && f.noShow.state === 'pending') {
+      need = !f.noShow.decided;
+      body += '<div class="note" style="color:#ffd9d5">Seat 14C checked in, not at gate. Their bag is in the hold.</div>' +
+        '<button class="big" data-a="off">Offload the bag (belt loader, 3′)</button>' + (f.noShow.decided ? '' : '<button class="big alt" data-a="wait">Keep waiting</button>');
+    }
+    if (f.noShow && f.noShow.state === 'offloading') body += '<div class="note">Waiting on the bag offload.</div>';
+    if (t.st === 'active' && f.tasks.fuel.st === 'active') body += '<div class="note">Fuel on board procedure: crew at doors, fire cover notified.</div>';
+  }
+  return '<div class="task' + (need ? ' need' : '') + (focusTask === id ? ' focus' : '') + '" data-task="' + id + '"><div class="row"><span class="dot" style="border-color:' + dot + (t.st === 'done' || t.st === 'active' ? ';background:' + dot : '') + '"></span><span class="t-name">' + T.label + '</span><span class="t-st">' + st + '</span>' + unBtn + '</div>' + body + '</div>';
+}
+function renderSheet() {
+  const f = g.flights.find((x) => x.id === sel);
+  if (!f) return;
+  const head = esc(f.cs) + ' → ' + f.dest + '<small>' + f.type + ' · stand ' + f.stand + ' · STD ' + S.clock(f.std) + (f.aibt != null ? ' · on blocks ' + S.clock(f.aibt) : '') + '</small>';
+  const order = S.ORDER.filter((id) => f.tasks[id]);
+  const html = order.map((id) => taskHTML(f, id)).join('');
+  const sig = head + html.replace(/<span data-p="[^"]*">\d+%<\/span>/g, '').replace(/width:\d+%/g, '');
+  if (sig !== lastSig && performance.now() > holdUntil) { $('sheetTitle').innerHTML = head; $('tasks').innerHTML = html; lastSig = sig; }
+  else {
+    for (const id of order) {
+      const t = f.tasks[id], p = $('tasks').querySelector('[data-p="' + id + '"]'), b = $('tasks').querySelector('[data-b="' + id + '"]');
+      if (p) p.textContent = Math.floor(t.prog * 100) + '%';
+      if (b) b.style.width = (t.prog * 100).toFixed(0) + '%';
+    }
+  }
+}
+$('tasks').addEventListener('pointerdown', () => { holdUntil = performance.now() + 600; });
+$('tasks').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || !g) return;
+  const a = b.dataset.a;
+  if (a === 'as') { S.assign(g, sel, b.dataset.t, b.dataset.v); buzz(10); focusTask = null; }
+  if (a === 'un') { S.unassign(g, g.flights.find((f) => f.id === sel), b.dataset.t); buzz(6); }
+  if (a === 'board') { S.startBoarding(g, sel); buzz(10); }
+  if (a === 'off') { S.resolveNoShow(g, sel, 'offload'); buzz(10); }
+  if (a === 'wait') { S.resolveNoShow(g, sel, 'wait'); }
+  lastSig = '';
+});
+
+function toasts() {
+  while (seenEv < g.events.length) {
+    const ev = g.events[seenEv++];
+    if (ev.msg.includes('→')) continue;
+    const el = document.createElement('div'); el.className = 'toast ' + ev.kind; el.textContent = S.clock(ev.t) + '  ' + ev.msg;
+    $('toasts').prepend(el);
+    if (ev.kind === 'bad') buzz([20, 40, 20]);
+    setTimeout(() => el.remove(), ev.kind === 'info' ? 3000 : 5500);
+    while ($('toasts').children.length > 3) $('toasts').lastChild.remove();
+  }
+}
+
+function showEnd() {
+  const r = S.result(g);
+  const rows = r.flights.map((f) => '<tr><td>' + esc(f.cs) + ' ' + f.dest + '</td><td class="n">' + S.clock(f.std) + '</td><td class="n">' + (f.aobt == null ? '—' : S.clock(f.aobt)) + '</td><td class="n">' + (f.delay == null ? 'no push' : f.delay ? '+' + f.delay : '0') + '</td><td>' + (f.code ? f.code + ' ' + S.CODE_TEXT[f.code] : '') + '</td></tr>').join('');
+  const stars = '★'.repeat(r.stars) + '<i>' + '★'.repeat(3 - r.stars) + '</i>';
+  $('endCard').innerHTML = '<h1>Bank complete</h1><div class="stars" aria-label="' + r.stars + ' of 3 stars">' + stars + '</div>' +
+    '<p>' + r.onTime + ' of 3 on time · ' + r.total + ' delay minutes total.</p>' +
+    '<table><tr><th>Flight</th><th class="n">STD</th><th class="n">AOBT</th><th class="n">Delay</th><th>IATA code</th></tr>' + rows + '</table>' +
+    '<p style="color:var(--mute);font-size:14px">Seed ' + seedUsed + '. Same seed means the same disruptions, so you can replay and beat it.</p>' +
+    '<div class="btns"><button class="big" id="again">Replay this shift</button><button class="big alt" id="fresh">New shift</button></div>';
+  $('end').classList.remove('hidden');
+  $('again').onclick = () => start(seedUsed);
+  $('fresh').onclick = () => start((Math.random() * 1e9) | 0);
+}
+
+function frame(now) {
+  const dtReal = Math.min(0.1, (now - last) / 1000); last = now;
+  if (g && !g.over && speed) {
+    let left = dtReal * speed / SEC_PER_MIN;
+    while (left > 0) { const dt = Math.min(0.05, left); S.step(g, dt); left -= dt; }
+    if (g.over) { setSpeed(0); showEnd(); }
+  }
+  if (g) {
+    $('clock').firstChild.nodeValue = S.clock(g.t);
+    updateStrips();
+    if (sel) renderSheet();
+    toasts();
+  }
+  draw(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame((t) => { last = t; frame(t); });
+}
+</script>
+</body>
+</html>

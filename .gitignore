@@ -1,0 +1,5 @@
+# Signing keys and secrets: never commit
+*.jks
+*.keystore
+*.p12
+.env
