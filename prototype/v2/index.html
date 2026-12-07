@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Off Blocks v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a ramp coordinator's night shift — calm, procedural, consequences visible.
+   IDEA: the turnaround plan as an ops timeline; airfield signage for the chrome.
+   PICTURE: the timeline (your plan, projected live) under a strip of the apron.
+   COLOUR/TYPE: asphalt black, sign yellow, one colour per flight; Barlow Semi Condensed.
+   LAYOUT: flight cards left, apron top-right, timeline below; decisions arrive as cards. */
+:root{--bg:#121416;--panel:#1b1e21;--line:#2c3135;--ink:#eef0f2;--mute:#a3acb4;--sign:#ffd23f;--ok:#5ad18a;--bad:#ff6a5e;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:500 15px/1.25 "Barlow Semi Condensed",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--sign);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+#app{position:fixed;inset:0;padding:var(--st) var(--sr) var(--sb) var(--sl);display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+#hud{grid-column:1/3;display:flex;align-items:center;gap:10px;padding:5px 8px;border-bottom:1px solid var(--line);background:#0e0f11}
+#clock{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#clock small{display:block;font-size:12px;color:var(--mute);font-weight:600}
+#phase{font-size:13px;font-weight:700;padding:3px 8px;border-radius:5px;border:1.5px solid var(--sign);color:var(--sign)}
+#outlook{flex:1;font-size:15px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#outlook b{color:var(--ink)}
+#ctl{display:flex;gap:6px;align-items:center}
+.seg{display:flex;border:1.5px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{width:44px;height:42px;font-weight:700}
+.seg button.on{background:var(--sign);color:#111}
+.go{height:42px;padding:0 18px;border-radius:8px;background:var(--sign);color:#111;font-weight:700;font-size:16px}
+#flights{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:6px;border-right:1px solid var(--line)}
+.fc{border:1.5px solid var(--line);border-radius:10px;padding:6px 8px;background:#16181b}
+.fc.risk{border-color:var(--bad)}
+.fc .r{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.fc .cs{font-size:17px;font-weight:700;flex:1}
+.fc .sw{width:10px;height:10px;border-radius:3px;flex:none}
+.fc .m{font-size:13.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.fc .tobt{margin-top:3px}
+.fc .tobt b{font-size:16px;font-variant-numeric:tabular-nums;min-width:44px;text-align:center}
+.fc .pm{width:36px;height:32px;border-radius:7px;border:1.5px solid var(--line);font-size:18px;font-weight:700;line-height:1}
+.fc .st{font-size:13.5px;margin-top:3px;font-variant-numeric:tabular-nums}
+.ok{color:var(--ok)}.warn{color:var(--sign)}.bad{color:var(--bad)}
+#right{display:grid;grid-template-rows:38% minmax(0,1fr);min-height:0;position:relative}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#selbar{position:absolute;left:6px;right:6px;bottom:6px;display:flex;gap:6px;align-items:center;padding:5px 6px 5px 10px;border-radius:10px;background:rgba(14,15,17,.95);border:1.5px solid var(--line)}
+#selbar .info{flex:1;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#selbar button{min-width:44px;height:40px;padding:0 10px;border-radius:8px;border:1.5px solid var(--line);font-weight:600}
+#toasts{position:fixed;left:50%;transform:translateX(-50%);top:calc(58px + var(--st));z-index:4;display:flex;flex-direction:column;gap:5px;align-items:center;pointer-events:none;width:min(520px,70vw)}
+.toast{background:rgba(10,11,12,.94);border:1.5px solid var(--line);border-radius:8px;padding:5px 12px;font-size:15px;text-align:center}
+.toast.warn{border-color:var(--sign)}.toast.bad{border-color:var(--bad);color:#ffd9d5}.toast.good{border-color:var(--ok)}
+.ov{position:fixed;inset:0;z-index:9;background:rgba(8,9,10,.86);display:flex;align-items:center;justify-content:center;padding:calc(10px + var(--st)) 12px calc(10px + var(--sb))}
+.card{width:min(680px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:14px 18px}
+.card h1{margin:0 0 4px;font-size:30px;line-height:1.05;color:var(--sign)}
+.card h2{margin:0 0 6px;font-size:24px;line-height:1.1}
+.card p,.card li{font-size:16px;color:#d6dbe0;margin:5px 0}
+.card ul{padding-left:18px;margin:6px 0}
+.clues{list-style:none;padding:0;margin:6px 0 10px;border-top:1px solid var(--line)}
+.clues li{padding:5px 0;border-bottom:1px solid var(--line);font-size:16px}
+.opt{width:100%;text-align:left;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:7px;background:#121416}
+.opt:active{border-color:var(--sign)}
+.opt b{font-size:17px;display:block}
+.opt .o{font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;display:block;margin-top:2px}
+.btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.btns .go{flex:1 0 150px}
+.alt{background:#0c0d0f;color:var(--ink);border:1.5px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:16px;margin-top:6px;font-variant-numeric:tabular-nums}
+td,th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mute);font-weight:600;font-size:14px}.n{text-align:right;white-space:nowrap}
+.stars{font-size:32px;letter-spacing:4px;color:var(--sign)}.stars i{font-style:normal;color:#3a4046}
+.hidden{display:none!important}
+#rotate{display:none}
+@media (orientation:portrait){#rotate{display:flex}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <div id="clock">18:40<small>VOBL · IST</small></div>
+    <span id="phase">PLANNING</span>
+    <div id="outlook"></div>
+    <div id="ctl"></div>
+  </header>
+  <section id="flights" aria-label="Flights"></section>
+  <section id="right">
+    <canvas id="apron" aria-label="Apron view of stands 20 to 22"></canvas>
+    <canvas id="gantt" aria-label="Ramp plan timeline: one row per vehicle"></canvas>
+    <div id="selbar" class="hidden"></div>
+  </section>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<div class="ov" id="start"><div class="card">
+  <h1>Off Blocks · v2</h1>
+  <p>Evening bank at VOBL. Three IndiGo turns on stands 20–22, one shared ramp team. This time <b>you plan the bank, then make the plan survive</b>.</p>
+  <ul>
+    <li><b>The timeline is your plan.</b> Each row is a vehicle; bars are its jobs in order. Drag a bar to reorder it or move it to another vehicle of the same type. Bars recalculate instantly.</li>
+    <li><b>Own your TOBT.</b> Each flight's TSAT comes from your TOBT. Off blocks must happen within TSAT ±5. Miss it and the slot is gone: back of the queue (+8). Update the TOBT early and honestly.</li>
+    <li><b>Read the information.</b> Faults, missing passengers, tech log entries and the captain's requests arrive as decision cards. The odds are in the details.</li>
+    <li>The TAF has TEMPO TSRA. The shaded band is the forecast; lightning stops all ramp work but not bridge boarding.</li>
+  </ul>
+  <p style="color:var(--mute);font-size:14px">Grey-box prototype. Flight numbers, times and passenger details are invented sample data.</p>
+  <div class="btns"><button class="go" id="go">Today's bank</button><button class="go alt" id="goRand">Random bank</button></div>
+</div></div>
+<div class="ov hidden" id="decision"><div class="card" id="decCard"></div></div>
+<div class="ov hidden" id="end"><div class="card" id="endCard"></div></div>
+<div class="ov" id="rotate"><div class="card"><h2>Turn your phone sideways</h2><p>The ramp plan needs landscape.</p></div></div>
+
+<script src="./sim.js"></script>
+<script>
+{
+const S = window.OffBlocksSim2;
+const $ = (id) => document.getElementById(id);
+const FCOL = { F1: '#5fb4ff', F2: '#ff9a3c', F3: '#c58cff' };
+const KCOL = { BL: '#ff9447', HD: '#ff5a4e', CT: '#e9edf0', CL: '#4fd1d9', WL: '#5b9bff', TG: '#ffd23f' };
+const KSIZE = { BL: [9, 2.6], HD: [8, 2.7], CT: [9, 3], WL: [7, 2.5], TG: [6.5, 3.2] };
+const SEC_PER_MIN = 4, T_MAX = 72;
+let g = null, proj = null, phase = 'plan', speed = 0, sel = null, drag = null, seenEv = 0, seed = 0, lastProj = 0, last = 0;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+const fl = (id) => g.flights.find((f) => f.id === id);
+const dly = (t, std) => { const d = Math.floor(t - std + 1e-6); return d > 0 ? '+' + d : '0'; };
+window.__state = () => g; // debug hook for automated tests
+
+function reproject() { proj = S.project(g); lastProj = performance.now(); renderFlights(); renderOutlook(); renderSel(); }
+function start(sd) {
+  seed = sd; g = S.create(sd); phase = 'plan'; speed = 0; sel = null; seenEv = 0;
+  for (const id of ['start', 'end', 'decision']) $(id).classList.add('hidden');
+  $('phase').textContent = 'PLANNING'; renderCtl(); reproject(); toasts();
+}
+$('go').onclick = () => start((() => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); })());
+$('goRand').onclick = () => start((Math.random() * 1e9) | 0);
+
+function renderCtl() {
+  if (phase === 'plan') $('ctl').innerHTML = '<button class="go" id="begin">Start shift</button>';
+  else $('ctl').innerHTML = '<div class="seg" role="group" aria-label="Speed">' + [0, 1, 2, 4].map((s) => '<button data-s="' + s + '" class="' + (s === speed ? 'on' : '') + '" aria-label="' + (s ? s + 'x' : 'Pause') + '">' + (s ? s + '×' : 'II') + '</button>').join('') + '</div>';
+}
+$('ctl').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'begin') { phase = 'live'; speed = 1; $('phase').textContent = 'LIVE'; renderCtl(); buzz(10); return; }
+  if (b.dataset.s != null) { speed = +b.dataset.s; renderCtl(); }
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'live') { speed = 0; renderCtl(); } });
+
+// ---------- flight cards ----------
+function flightStatus(f) {
+  const p = proj.flights.find((x) => x.id === f.id);
+  if (f.aobt != null) return ['Off blocks ' + S.clock(f.aobt) + (f.delay ? ' (+' + f.delay + ')' : ', on time'), f.delay ? 'warn' : 'ok', false];
+  if (!p || p.readyT == null) return ['Plan never finishes: check the order', 'bad', true];
+  const risk = !f.slotLost && p.readyT > f.tsat + S.CDM_TOL;
+  if (risk) return ['Ready ' + S.clock(p.readyT) + ': misses TSAT, slot at risk', 'bad', true];
+  const hold = f.tsat - S.CDM_TOL - p.readyT;
+  const off = p.aobt != null ? 'off ' + S.clock(p.aobt) + ' (' + dly(p.aobt, f.std) + ')' : '';
+  if (hold >= 2) return ['Ready ' + S.clock(p.readyT) + ', holds ' + Math.round(hold) + '′ for TSAT · ' + off, 'warn', false];
+  return ['Ready ' + S.clock(p.readyT) + ' · ' + off, p.delay ? 'warn' : 'ok', false];
+}
+function renderFlights() {
+  $('flights').innerHTML = g.flights.map((f) => {
+    const [txt, cls, risk] = flightStatus(f);
+    const arr = f.aibt != null ? 'On blocks ' + S.clock(f.aibt) : (f.lateInbound ? 'EXP ' : 'ETA ') + S.clock(f.eta);
+    const locked = f.aobt != null || f.tasks.doors.st === 'done';
+    return '<div class="fc' + (risk ? ' risk' : '') + '"><div class="r"><span class="sw" style="background:' + FCOL[f.id] + '"></span><span class="cs">' + esc(f.cs) + ' ' + f.dest + '</span><span class="m">' + f.type + ' · ' + f.stand + '</span></div>' +
+      '<div class="r m">' + arr + ' · STD ' + S.clock(f.std) + '</div>' +
+      '<div class="r tobt"><span class="m">TOBT</span><button class="pm" data-f="' + f.id + '" data-d="-1" aria-label="TOBT earlier"' + (locked ? ' disabled' : '') + '>−</button><b>' + S.clock(f.tobt) + '</b><button class="pm" data-f="' + f.id + '" data-d="1" aria-label="TOBT later"' + (locked ? ' disabled' : '') + '>+</button><span class="m">TSAT <b style="color:var(--ink)">' + S.clock(f.tsat) + '</b>' + (f.slotLost ? ' <span class="bad">lost</span>' : '') + '</span></div>' +
+      '<div class="st ' + cls + '">' + txt + '</div></div>';
+  }).join('');
+}
+$('flights').onclick = (e) => {
+  const b = e.target.closest('.pm'); if (!b || b.disabled) return;
+  const f = fl(b.dataset.f); S.setTobt(g, f.id, f.tobt + +b.dataset.d); buzz(6); reproject();
+};
+function renderOutlook() {
+  const s = S.summary(proj), late = s.flights.filter((f) => f.delay).length, risk = g.flights.filter((f) => flightStatus(f)[2]).length;
+  $('outlook').innerHTML = (phase === 'plan' ? 'Plan outlook: ' : 'Outlook: ') + '<b>' + (late ? late + ' late, +' + s.total + '′' : 'all on time') + '</b>' + (risk ? ' · <span class="bad">' + risk + ' slot' + (risk > 1 ? 's' : '') + ' at risk</span>' : '');
+}
+
+// ---------- timeline ----------
+const gc = $('gantt'), gx = gc.getContext('2d');
+let GL = null;
+function ganttLayout() {
+  const r = gc.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 3);
+  if (gc.width !== Math.round(r.width * dpr) || gc.height !== Math.round(r.height * dpr)) { gc.width = Math.round(r.width * dpr); gc.height = Math.round(r.height * dpr); }
+  const lab = 50, top = 18, bottomPad = sel ? 58 : 6;
+  const rows = g.vehicles.length, rh = Math.max(16, Math.min(30, (r.height - top - bottomPad) / rows));
+  GL = { w: r.width, h: r.height, dpr, lab, top, rh, ppm: (r.width - lab - 6) / T_MAX, left: r.left, topPx: r.top };
+  return GL;
+}
+const tx = (t) => GL.lab + t * GL.ppm;
+function jobBars() {
+  const out = [];
+  proj.vehicles.forEach((pv, row) => {
+    for (const j of pv.jobs) out.push({ row, vid: pv.id, fid: j.fid, task: j.task, tv: j.tv, arr: j.arr, t0: j.t0, t1: j.t1 });
+    for (const q of pv.queue) out.push({ row, vid: pv.id, fid: q.fid, task: q.task, stuck: true });
+    if (pv.cur && !pv.jobs.some((j) => j.fid === pv.cur.fid && j.task === pv.cur.task)) out.push({ row, vid: pv.id, fid: pv.cur.fid, task: pv.cur.task, stuck: true });
+  });
+  return out;
+}
+function drawGantt() {
+  if (!g) return;
+  const L = ganttLayout(), d = L.dpr, x = gx;
+  x.setTransform(d, 0, 0, d, 0, 0);
+  x.fillStyle = '#121416'; x.fillRect(0, 0, L.w, L.h);
+  // hour/5-min grid
+  x.font = '600 11px "Barlow Semi Condensed",sans-serif'; x.textAlign = 'center';
+  for (let t = 0; t <= T_MAX; t += 5) {
+    x.strokeStyle = t % 10 === 0 ? 'rgba(255,255,255,.09)' : 'rgba(255,255,255,.04)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(tx(t), L.top - 2); x.lineTo(tx(t), L.top + L.rh * g.vehicles.length); x.stroke();
+    if (t % 10 === 0) { x.fillStyle = '#8a939b'; x.fillText(S.clock(t), tx(t), 11); }
+  }
+  // storm forecast / actual
+  const s = g.scn.storm, H = L.rh * g.vehicles.length;
+  const band = (a, b, fill, label) => { x.fillStyle = fill; x.fillRect(tx(a), L.top, (b - a) * L.ppm, H); if (label) { x.fillStyle = '#b9c8ff'; x.textAlign = 'left'; x.fillText(label, tx(a) + 3, L.top + H - 4); x.textAlign = 'center'; } };
+  if (!s.started) band(s.fc0, s.fc0 + s.fcLen, 'rgba(120,150,255,.12)', 'TSRA fcst');
+  else band(s.t0, s.ended ? s.t0 + s.len : Math.max(g.t, s.t0 + s.fcLen), 'rgba(120,150,255,.22)', s.ended ? 'lightning' : 'lightning now');
+  // rows
+  g.vehicles.forEach((v, i) => {
+    const y = L.top + i * L.rh;
+    if (i % 2) { x.fillStyle = 'rgba(255,255,255,.025)'; x.fillRect(0, y, L.w, L.rh); }
+    if (drag && drag.kind === v.kind) { x.fillStyle = 'rgba(255,210,63,.08)'; x.fillRect(L.lab, y, L.w, L.rh); }
+    x.fillStyle = KCOL[v.kind]; x.fillRect(4, y + L.rh / 2 - 4, 4, 8);
+    x.fillStyle = v.state === 'broken' ? '#ff6a5e' : '#d9dee3'; x.textAlign = 'left'; x.font = '700 13px "Barlow Semi Condensed",sans-serif';
+    x.fillText(v.id, 12, y + L.rh / 2 + 4.5);
+  });
+  // TSAT windows and STD marks on the axis
+  for (const f of g.flights) {
+    x.fillStyle = FCOL[f.id]; x.globalAlpha = .55;
+    x.fillRect(tx(f.tsat - S.CDM_TOL), L.top - 5, 2 * S.CDM_TOL * L.ppm, 3); x.globalAlpha = 1;
+    x.fillRect(tx(f.std) - 1, L.top - 8, 2, 7);
+  }
+  // bars
+  const bh = Math.min(20, L.rh - 6);
+  for (const b of jobBars()) {
+    if (drag && drag.fid === b.fid && drag.task === b.task) continue;
+    const y = L.top + b.row * L.rh + (L.rh - bh) / 2, col = FCOL[b.fid];
+    if (b.stuck) { x.strokeStyle = '#ff6a5e'; x.setLineDash([3, 3]); x.strokeRect(tx(T_MAX - 6), y, 5 * L.ppm, bh); x.setLineDash([]); continue; }
+    const end = b.t1 != null ? b.t1 : T_MAX;
+    if (b.arr != null) { x.strokeStyle = col; x.globalAlpha = .7; x.lineWidth = 2; x.beginPath(); x.moveTo(tx(b.tv), y + bh / 2); x.lineTo(tx(b.arr), y + bh / 2); x.stroke(); x.globalAlpha = 1; }
+    if (b.arr != null && b.t0 != null && b.t0 - b.arr > 0.3) { x.fillStyle = col; x.globalAlpha = .16; x.fillRect(tx(b.arr), y + 3, (b.t0 - b.arr) * L.ppm, bh - 6); x.globalAlpha = 1; }
+    if (b.t0 != null) {
+      x.fillStyle = col; x.globalAlpha = b.t1 != null && b.t1 <= g.t ? .45 : 1;
+      x.beginPath(); x.roundRect(tx(b.t0), y, Math.max(3, (end - b.t0) * L.ppm), bh, 3); x.fill(); x.globalAlpha = 1;
+      const wpx = (end - b.t0) * L.ppm;
+      if (wpx > 28) { x.fillStyle = '#111'; x.font = '700 ' + (bh > 15 ? 12 : 10) + 'px "Barlow Semi Condensed",sans-serif'; x.textAlign = 'left'; x.fillText(S.TASKS[b.task].short, tx(b.t0) + 4, y + bh / 2 + 4); }
+    }
+    if (sel && sel.fid === b.fid && sel.task === b.task) { x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(tx(b.t0 != null ? b.t0 : b.tv) - 2, y - 2, ((end) - (b.t0 != null ? b.t0 : b.tv)) * L.ppm + 4, bh + 4); }
+  }
+  // now line
+  x.strokeStyle = '#ffd23f'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(tx(g.t), L.top - 10); x.lineTo(tx(g.t), L.top + H); x.stroke();
+  // drag ghost
+  if (drag && drag.moved) {
+    const y = drag.y - bh / 2; x.fillStyle = FCOL[drag.fid]; x.globalAlpha = .85;
+    x.beginPath(); x.roundRect(drag.x - 20, y, Math.max(30, drag.len * L.ppm), bh, 3); x.fill(); x.globalAlpha = 1;
+    x.fillStyle = '#111'; x.textAlign = 'left'; x.font = '700 12px "Barlow Semi Condensed",sans-serif'; x.fillText(S.TASKS[drag.task].short, drag.x - 16, y + bh / 2 + 4);
+  }
+}
+function barAt(px, py) {
+  const L = GL, bh = Math.min(20, L.rh - 6);
+  for (const b of jobBars()) {
+    if (b.stuck) continue;
+    const y = L.top + b.row * L.rh + (L.rh - bh) / 2;
+    const a = b.tv, e = b.t1 != null ? b.t1 : T_MAX;
+    if (py >= y - 4 && py <= y + bh + 4 && px >= tx(a) - 4 && px <= tx(e) + 4) return b;
+  }
+  return null;
+}
+gc.addEventListener('pointerdown', (e) => {
+  if (!g) return;
+  const px = e.clientX - GL.left, py = e.clientY - GL.topPx, b = barAt(px, py);
+  if (!b) { sel = null; renderSel(); return; }
+  sel = { fid: b.fid, task: b.task }; renderSel(); buzz(5);
+  if (S.movable(g, b.fid, b.task)) {
+    drag = { fid: b.fid, task: b.task, kind: S.TASKS[b.task].kind, sx: px, sy: py, x: px, y: py, moved: false, len: (b.t1 != null && b.t0 != null ? b.t1 - b.t0 : 6) };
+    gc.setPointerCapture(e.pointerId);
+  }
+});
+gc.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  drag.x = e.clientX - GL.left; drag.y = e.clientY - GL.topPx;
+  if (Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 8) drag.moved = true;
+});
+gc.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.moved) return;
+  const row = Math.floor((d.y - GL.top) / GL.rh), v = g.vehicles[row];
+  if (!v || v.kind !== d.kind) return;
+  const tDrop = (d.x - 20 - GL.lab) / GL.ppm;
+  const pv = proj.vehicles[row];
+  const startOf = (q) => { const j = pv.jobs.find((jj) => jj.fid === q.fid && jj.task === q.task); return j ? j.tv : Infinity; };
+  const others = v.queue.filter((q) => !(q.fid === d.fid && q.task === d.task));
+  let idx = others.findIndex((q) => startOf(q) > tDrop); if (idx < 0) idx = others.length;
+  if (S.assign(g, d.fid, d.task, v.id, idx)) { buzz(12); reproject(); }
+});
+gc.addEventListener('pointercancel', () => { drag = null; });
+
+function renderSel() {
+  const bar = $('selbar');
+  if (!sel || !g) { bar.classList.add('hidden'); return; }
+  const f = fl(sel.fid), t = f.tasks[sel.task];
+  if (!t) { sel = null; bar.classList.add('hidden'); return; }
+  const v = g.vehicles.find((x) => x.id === t.veh), pv = proj.vehicles.find((x) => x.id === t.veh);
+  const j = pv && pv.jobs.find((x) => x.fid === sel.fid && x.task === sel.task);
+  const can = S.movable(g, sel.fid, sel.task), qi = v ? v.queue.findIndex((q) => q.fid === sel.fid && q.task === sel.task) : -1;
+  let when = j && j.t0 != null ? S.clock(j.t0) + '–' + (j.t1 != null ? S.clock(j.t1) : '?') : 'never starts';
+  if (j && j.arr != null && j.t0 != null && j.t0 - j.arr >= 1) when += ' · waits ' + Math.round(j.t0 - j.arr) + '′ on stand';
+  const mates = g.vehicles.filter((x) => x.kind === S.TASKS[sel.task].kind && x.id !== t.veh);
+  bar.innerHTML = '<div class="info"><b>' + (v ? v.id : '') + ' · ' + S.TASKS[sel.task].label + ' · ' + esc(f.cs) + '</b><br><span class="m" style="color:var(--mute)">' + when + '</span></div>' +
+    (can ? '<button data-m="-1"' + (qi <= 0 ? ' disabled' : '') + ' aria-label="Earlier in this vehicle\'s order">◀</button><button data-m="1"' + (qi < 0 || qi >= v.queue.length - 1 ? ' disabled' : '') + ' aria-label="Later in this vehicle\'s order">▶</button>' +
+      mates.map((m) => '<button data-to="' + m.id + '">→ ' + m.id + '</button>').join('') : '<span class="m" style="color:var(--mute)">in progress</span>');
+  bar.classList.remove('hidden');
+}
+$('selbar').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b || !sel) return;
+  const t = fl(sel.fid).tasks[sel.task], v = g.vehicles.find((x) => x.id === t.veh);
+  if (b.dataset.m) { const qi = v.queue.findIndex((q) => q.fid === sel.fid && q.task === sel.task); S.assign(g, sel.fid, sel.task, v.id, qi + +b.dataset.m); }
+  if (b.dataset.to) S.assign(g, sel.fid, sel.task, b.dataset.to);
+  buzz(10); reproject();
+};
+
+// ---------- apron ----------
+const ac = $('apron'), ax = ac.getContext('2d');
+function drawApron(now) {
+  const r = ac.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 3);
+  if (ac.width !== Math.round(r.width * dpr)) { ac.width = Math.round(r.width * dpr); ac.height = Math.round(r.height * dpr); }
+  const W0 = -2, W1 = 226, H0 = 4, H1 = 104, s = Math.min(r.width / (W1 - W0), r.height / (H1 - H0));
+  const ox = (r.width - (W1 - W0) * s) / 2 - W0 * s, oy = (r.height - (H1 - H0) * s) / 2 - H0 * s;
+  const x = ax;
+  x.setTransform(dpr, 0, 0, dpr, 0, 0); x.fillStyle = '#121416'; x.fillRect(0, 0, r.width, r.height);
+  x.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr);
+  x.fillStyle = '#1b1e21'; x.fillRect(W0, H0, W1 - W0, H1 - H0);
+  x.fillStyle = '#2a2e33'; x.fillRect(W0, H0, W1 - W0, 9 - H0);
+  for (const fx of [12, 67, 122, 177]) { const g2 = x.createRadialGradient(fx, 64, 0, fx, 64, 46); g2.addColorStop(0, 'rgba(255,226,170,.12)'); g2.addColorStop(1, 'rgba(255,226,170,0)'); x.fillStyle = g2; x.fillRect(fx - 46, 18, 92, 86); }
+  x.fillStyle = '#202428'; x.fillRect(0, 68, 225, 8);
+  x.strokeStyle = 'rgba(255,255,255,.4)'; x.lineWidth = .35; x.setLineDash([3, 3]); x.beginPath(); x.moveTo(0, 72); x.lineTo(225, 72); x.stroke(); x.setLineDash([]);
+  x.strokeStyle = '#d8b23a'; x.lineWidth = .45; x.beginPath(); x.moveTo(0, 100); x.lineTo(225, 100); x.stroke();
+  for (const [id, sx] of Object.entries(S.STANDS)) {
+    x.strokeStyle = '#d8b23a'; x.lineWidth = .45; x.beginPath(); x.moveTo(sx, 9); x.lineTo(sx, 68); x.moveTo(sx, 76); x.quadraticCurveTo(sx, 92, sx + 12, 100); x.stroke();
+    x.fillStyle = 'rgba(216,178,58,.6)'; x.font = '700 7px "Barlow Semi Condensed",sans-serif'; x.textAlign = 'center'; x.fillText(id, sx - 15, 64);
+  }
+  if (!g) return;
+  for (const f of g.flights) {
+    const sx = S.STANDS[f.stand], docked = f.state === 'onstand';
+    x.strokeStyle = '#3d444b'; x.lineWidth = 2.6; x.beginPath(); x.moveTo(sx - 16, 9); x.lineTo(docked ? sx - 3.2 : sx - 11, docked ? S.NOSE_Y + 5 : 16); x.stroke();
+    if (!['taxi', 'onstand', 'pushing'].includes(f.state)) continue;
+    const T = S.TYPES[f.type], L = T.len, sp = T.span / 2, y = S.NOSE_Y + Math.abs(f.pos) * 70;
+    x.save(); x.translate(sx, y);
+    const wr = .36 * L; x.fillStyle = '#d9dee3';
+    for (const k of [-1, 1]) {
+      x.beginPath(); x.moveTo(k * 2, wr); x.lineTo(k * sp, wr + 8.5); x.lineTo(k * sp, wr + 10.5); x.lineTo(k * 2, wr + 6.5); x.fill();
+      x.beginPath(); x.moveTo(k * 1.5, L - 7); x.lineTo(k * 6.2, L - 3.2); x.lineTo(k * 6.2, L - 2); x.lineTo(k * 1.5, L - 3.6); x.fill();
+      x.fillStyle = '#b9c1c9'; x.beginPath(); x.roundRect(k * 5.8 - 1.1, wr - 3, 2.2, 5, 1); x.fill(); x.fillStyle = '#d9dee3';
+    }
+    x.fillStyle = '#f1f4f6'; x.beginPath(); x.moveTo(-2, 5); x.quadraticCurveTo(-2, 0, 0, -.3); x.quadraticCurveTo(2, 0, 2, 5); x.lineTo(2, L - 6); x.quadraticCurveTo(1.6, L - 1, 0, L); x.quadraticCurveTo(-1.6, L - 1, -2, L - 6); x.fill();
+    x.strokeStyle = '#2234a0'; x.lineWidth = .9; x.beginPath(); x.moveTo(0, L - 9); x.lineTo(0, L - .4); x.stroke();
+    x.fillStyle = FCOL[f.id]; x.beginPath(); x.roundRect(sp * .55, L - 6, 12, 4.4, 1); x.fill();
+    x.fillStyle = '#111'; x.font = '700 3.4px "Barlow Semi Condensed",sans-serif'; x.textAlign = 'center'; x.fillText(f.cs, sp * .55 + 6, L - 2.7);
+    x.restore();
+  }
+  for (const v of g.vehicles) {
+    let vx = v.x, vy = v.y;
+    const f = v.cur && fl(v.cur.fid);
+    if (v.kind === 'TG' && f && f.state === 'pushing') { vx = S.STANDS[f.stand]; vy = S.NOSE_Y + Math.abs(f.pos) * 70 - 1.5; }
+    x.save(); x.translate(vx, vy);
+    if (v.kind === 'CL') { x.fillStyle = KCOL.CL; for (const [dx, dy] of [[0, 0], [1.6, .6], [-1.4, .8]]) { x.beginPath(); x.arc(dx, dy, .75, 0, 7); x.fill(); } }
+    else {
+      const [l, w] = KSIZE[v.kind]; x.rotate(['work', 'setup', 'hooked'].includes(v.state) ? Math.PI / 2 : v.dir);
+      x.fillStyle = KCOL[v.kind]; x.beginPath(); x.roundRect(-l / 2, -w / 2, l, w, .6); x.fill();
+    }
+    x.restore();
+    if (v.state === 'broken') { x.strokeStyle = '#ff6a5e'; x.lineWidth = .7; x.beginPath(); x.arc(vx, vy, 3.4, 0, 7); x.stroke(); }
+  }
+  if (S.storm(g)) { x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = 'rgba(170,190,255,' + (Math.sin(now / 90) > .97 ? .2 : .05) + ')'; x.fillRect(0, 0, ac.width, ac.height); }
+}
+
+// ---------- decisions ----------
+const TITLES = { fault: 'Belt loader fault', noshow: 'Missing passenger at gate close', fuel: 'Captain requests extra fuel', tech: 'Tech log entry' };
+function showDecision() {
+  const P = g.pending, f = P.fid && fl(P.fid);
+  let info = [];
+  if (P.type === 'fault') info = [P.vid + ': hydraulic leak on the conveyor lift', 'Engineer estimate ' + P.lo + '–' + P.hi + ' min to fix', 'Jobs planned for ' + P.vid + ': ' + (g.vehicles.find((v) => v.id === P.vid).queue.length + (g.vehicles.find((v) => v.id === P.vid).cur ? 1 : 0))];
+  if (P.type === 'noshow') info = P.clues;
+  if (P.type === 'fuel') info = ['Destination TAF has TEMPO TSRA; captain wants ' + P.kg + ' kg extra for holding', 'HD-1 has to come back to stand ' + f.stand + ' (about 3 min of pumping)', 'The captain has the final say on fuel'];
+  if (P.type === 'tech') info = ['PACK 2 FAULT on ECAM after landing', P.hist, 'Reset: the crew cycles the pack (3 min). If it comes back, an engineer must assess it and sign an MEL deferral (about 16 min)'];
+  const opts = S.decisionOptions(g);
+  const outTxt = (o) => o.out.map((r) => '<span class="o">' + (r.tag ? '<b style="display:inline;font-size:14px;color:var(--ink)">' + r.tag + ':</b> ' : '') +
+    r.flights.map((x) => esc(x.cs) + ' ' + (x.delay == null ? '—' : x.delay ? '+' + x.delay : 'on time') + (x.slotLost ? ' (slot lost)' : '')).join(' · ') + '</span>').join('');
+  $('decCard').innerHTML = '<h2>' + TITLES[P.type] + (f ? ' · ' + esc(f.cs) : '') + '</h2><ul class="clues">' + info.map((i) => '<li>' + esc(i) + '</li>').join('') + '</ul>' +
+    opts.map((o) => '<button class="opt" data-o="' + o.id + '"><b>' + esc(o.label) + '</b>' + (o.note ? '<span class="o">' + esc(o.note) + '</span>' : '') + outTxt(o) + '</button>').join('') +
+    '<p style="color:var(--mute);font-size:13.5px;margin-top:10px">Outcomes are projections from your current plan. They don\'t know what hasn\'t happened yet.</p>';
+  $('decision').classList.remove('hidden'); buzz([20, 40, 20]);
+}
+$('decCard').onclick = (e) => {
+  const b = e.target.closest('.opt'); if (!b) return;
+  S.decide(g, b.dataset.o); $('decision').classList.add('hidden'); buzz(10); reproject(); toasts();
+};
+
+function toasts() {
+  while (seenEv < g.events.length) {
+    const ev = g.events[seenEv++];
+    if (ev.msg.includes('TOBT')) continue;
+    const el = document.createElement('div'); el.className = 'toast ' + ev.kind; el.textContent = S.clock(ev.t) + '  ' + ev.msg;
+    $('toasts').prepend(el); setTimeout(() => el.remove(), ev.kind === 'info' ? 2800 : 5000);
+    while ($('toasts').children.length > 3) $('toasts').lastChild.remove();
+  }
+}
+function showEnd() {
+  const r = S.result(g);
+  const rows = g.flights.map((f) => '<tr><td>' + esc(f.cs) + ' ' + f.dest + '</td><td class="n">' + S.clock(f.std) + '</td><td class="n">' + S.clock(f.tsat) + '</td><td class="n">' + (f.aobt == null ? '—' : S.clock(f.aobt)) + '</td><td class="n">' + (f.aobt == null ? 'no push' : f.delay ? '+' + f.delay : '0') + '</td><td>' + (f.code ? f.code + ' ' + S.CODE_TEXT[f.code] : '') + '</td></tr>').join('');
+  $('endCard').innerHTML = '<h1>Bank complete</h1><div class="stars" aria-label="' + r.stars + ' of 3 stars">' + '★'.repeat(r.stars) + '<i>' + '★'.repeat(3 - r.stars) + '</i></div>' +
+    '<p>' + r.onTime + ' of 3 on time · ' + r.total + ' delay minutes · ' + r.slots + ' slot' + (r.slots === 1 ? '' : 's') + ' lost.</p>' +
+    '<table><tr><th>Flight</th><th class="n">STD</th><th class="n">TSAT</th><th class="n">AOBT</th><th class="n">Delay</th><th>IATA code</th></tr>' + rows + '</table>' +
+    '<p style="color:var(--mute);font-size:14px">Seed ' + seed + '. Same seed, same disruptions: replay it with a better plan.</p>' +
+    '<div class="btns"><button class="go" id="again">Replay this bank</button><button class="go alt" id="fresh">New bank</button></div>';
+  $('end').classList.remove('hidden');
+  $('again').onclick = () => start(seed); $('fresh').onclick = () => start((Math.random() * 1e9) | 0);
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (g && phase === 'live' && speed && !g.pending && !g.over && $('decision').classList.contains('hidden')) {
+    let left = dt * speed / SEC_PER_MIN;
+    while (left > 0 && !g.pending) { const d = Math.min(0.05, left); S.step(g, d); left -= d; }
+    toasts();
+    if (g.pending) { reproject(); showDecision(); }
+    else if (now - lastProj > 600) reproject();
+    if (g.over) { speed = 0; renderCtl(); showEnd(); }
+  }
+  if (g) $('clock').firstChild.nodeValue = S.clock(g.t);
+  drawApron(now); drawGantt();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame((t) => { last = t; frame(t); });
+}
+</script>
+</body>
+</html>
